@@ -1,0 +1,12 @@
+# Simulate Oracle DB using PostgreSQL with Oracle-like schema
+FROM postgres:15
+
+# Install additional extensions
+RUN apt-get update && apt-get install -y postgresql-contrib
+
+# Copy initialization scripts
+COPY scripts/init-oracle-simulation.sql /docker-entrypoint-initdb.d/
+
+ENV POSTGRES_DB=oracle_sim
+ENV POSTGRES_USER=oracle_user
+ENV POSTGRES_PASSWORD=oracle_pass

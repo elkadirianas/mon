@@ -1,0 +1,93 @@
+version: '3.8'
+
+services:
+  # Simulated Oracle Database
+  oracle-sim:
+    build:
+      context: .
+      dockerfile: Dockerfile.oracle
+    container_name: oracle-sim
+    environment:
+      POSTGRES_DB: oracle_sim
+      POSTGRES_USER: oracle_user
+      POSTGRES_PASSWORD: oracle_pass
+    ports:
+      - "5433:5432"
+    volumes:
+      - oracle_data:/var/lib/postgresql/data
+    networks:
+      - monetique-network
+
+  # PostgreSQL for application data
+  postgres:
+    image: postgres:15
+    container_name: postgres-app
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-monetique_app}
+      POSTGRES_USER: ${POSTGRES_USER:-app_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app_pass}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - monetique-network
+
+  # Redis for caching and sessions
+  redis:
+    image: redis:7-alpine
+    container_name: redis-cache
+    ports:
+      - "6379:6379"
+    networks:
+      - monetique-network
+
+  # FastAPI Backend
+  fastapi-app:
+    build:
+      context: .
+      dockerfile: Dockerfile.fastapi
+    container_name: fastapi-app
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-app_user}:${POSTGRES_PASSWORD:-app_pass}@postgres:5432/${POSTGRES_DB:-monetique_app}
+      - ORACLE_URL=postgresql://oracle_user:oracle_pass@oracle-sim:5432/oracle_sim
+      - REDIS_URL=redis://redis:6379
+      - SECRET_KEY=${SECRET_KEY:-your-secret-key-change-in-production}
+      - ENVIRONMENT=${ENVIRONMENT:-development}
+    ports:
+      - "8000:8000"
+    depends_on:
+      - postgres
+      - oracle-sim
+      - redis
+    volumes:
+      - ./logs:/app/logs
+      - ./reports:/app/reports
+    networks:
+      - monetique-network
+
+  # Dash Dashboard
+  dash-app:
+    build:
+      context: .
+      dockerfile: Dockerfile.fastapi
+    container_name: dash-app
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-app_user}:${POSTGRES_PASSWORD:-app_pass}@postgres:5432/${POSTGRES_DB:-monetique_app}
+      - FASTAPI_URL=http://fastapi-app:8000
+      - ENVIRONMENT=${ENVIRONMENT:-development}
+    ports:
+      - "8050:8050"
+    depends_on:
+      - fastapi-app
+    command: ["python", "dashboard/app_dash.py"]
+    networks:
+      - monetique-network
+
+volumes:
+  postgres_data:
+  oracle_data:
+
+networks:
+  monetique-network:
+    driver: bridge
